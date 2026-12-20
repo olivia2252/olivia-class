@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>드론 비행 시뮬레이터</title>
+<meta name="claude:search" content="웹 브라우저에서 돌아가는 3D 쿼드콥터 드론 비행 시뮬레이터입니다. 키보드나 화면 조이스틱으로 드론을 띄워 링 코스를 통과하고, 바람·적재 무게·최대 기울기 같은 조건을 바꿔 가며 고도, 속도, 배터리 같은 비행 데이터를 실시간으로 볼 수 있습니다. 하늘색 공간에 건물과 주황색 링이 있는 3D 장면과 계기판 패널로 구성된 비행 게임·드론 조종 연습 도구입니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f5f9,#0b1220);--panel:light-dark(#ffffff,#121b2e);--ink:light-dark(#0e1726,#e8eef8);--mute:light-dark(#5a6678,#93a1b8);--line:light-dark(#dbe2ec,#24314a);--acc:#ff6a13;--sky:#2f7de1;--ok:#1aa36f;--bad:#e23b3b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Space Grotesk","Noto Sans KR",sans-serif}
+button,select,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--sky);color:#fff}
+header div{max-width:1240px;margin:auto;padding:14px 16px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;justify-content:space-between}
+header h1{margin:0;font-size:clamp(24px,4vw,34px);line-height:1.05}
+header p{margin:0;opacity:.9;font-size:15px}
+</style>
+<header><div><h1>드론 비행 시뮬레이터</h1><p>링 8개를 모두 통과하고 출발 패드에 착륙하세요</p></div></header>
+
+<style>
+main{max-width:1240px;margin:auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr) 320px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+#stage{position:relative;border-radius:14px;overflow:hidden;background:#9cc9f2;aspect-ratio:16/10;min-height:340px;touch-action:none;outline:none}
+#stage:focus-visible{box-shadow:0 0 0 3px var(--acc)}
+#stage canvas.gl{display:block;width:100%;height:100%}
+#hud{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none;right:150px}
+#hud span{background:rgba(8,16,32,.72);color:#fff;border-radius:8px;padding:4px 9px;font-size:13px}
+#hud b{font-family:"Space Grotesk",sans-serif;font-size:16px;margin-left:4px}
+#mini{position:absolute;right:12px;top:12px;width:130px;height:130px;border-radius:10px;background:rgba(8,16,32,.72)}
+#msg{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+#msg div{background:rgba(8,16,32,.82);color:#fff;padding:16px 22px;border-radius:12px;text-align:center;max-width:80%}
+#msg strong{display:block;font-size:24px;font-family:"Space Grotesk","Noto Sans KR",sans-serif}
+#msg:empty{display:none}
+.stick{position:absolute;bottom:14px;width:120px;height:120px;border-radius:50%;background:rgba(8,16,32,.35);border:2px solid rgba(255,255,255,.5);display:none;touch-action:none}
+.stick i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(255,255,255,.85)}
+.stick em{position:absolute;top:-22px;left:0;right:0;text-align:center;color:#fff;font-size:12px;font-style:normal;text-shadow:0 1px 2px #000}
+#sL{left:14px}#sR{right:14px}
+.touch .stick{display:block}
+</style>
+<main>
+<section>
+<div id="stage" tabindex="0" aria-label="드론 시뮬레이션 화면, 클릭 후 키보드로 조종">
+  <div id="hud"></div>
+  <canvas id="mini" width="260" height="260"></canvas>
+  <div id="msg"><div><strong>시뮬레이터 불러오는 중…</strong>3D 엔진을 내려받고 있습니다</div></div>
+  <div class="stick" id="sL"><em>상승·하강 / 회전</em><i></i></div>
+  <div class="stick" id="sR"><em>전진·후진 / 좌우</em><i></i></div>
+</div>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.bar button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:600}
+.bar button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.bar button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+.bar button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.keys{margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px 20px;font-size:15px;color:var(--mute)}
+.keys div{display:flex;gap:10px;align-items:center}
+kbd{display:inline-block;min-width:30px;text-align:center;padding:2px 7px;border-radius:6px;border:1px solid var(--line);border-bottom-width:3px;background:var(--panel);color:var(--ink);font:600 14px "Space Grotesk",sans-serif}
+</style>
+<div class="bar">
+  <button class="go" id="bStart">시동 / 다시 시작</button>
+  <button id="cChase" class="on" data-cam="chase">추적 카메라</button>
+  <button id="cFpv" data-cam="fpv">FPV 1인칭</button>
+  <button id="cTop" data-cam="top">위에서 보기</button>
+  <button id="bMode">모드: 보조 비행</button>
+</div>
+<div class="keys">
+  <div><kbd>W</kbd><kbd>S</kbd> 전진 · 후진</div>
+  <div><kbd>A</kbd><kbd>D</kbd> 왼쪽 · 오른쪽 이동</div>
+  <div><kbd>↑</kbd><kbd>↓</kbd> 상승 · 하강</div>
+  <div><kbd>←</kbd><kbd>→</kbd> 기수 회전(요)</div>
+  <div><kbd>C</kbd> 카메라 전환 · <kbd>R</kbd> 다시 시작</div>
+  <div>터치 화면은 아래 조이스틱 2개로 조종</div>
+</div>
+</section>
+
+<style>
+aside{display:grid;gap:14px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.card h2{margin:0 0 10px;font-size:18px}
+.tel{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tel div{font-size:13px;color:var(--mute)}
+.tel b{display:block;color:var(--ink);font:700 24px/1.1 "Space Grotesk",sans-serif}
+.batt{height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:12px}
+.batt i{display:block;height:100%;width:100%;background:var(--ok)}
+label{display:block;font-size:14px;margin-top:10px}
+label span{float:right;font-family:"Space Grotesk",sans-serif;font-weight:700}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
+.att{display:flex;gap:12px;align-items:center;margin-top:12px}
+#ai{width:96px;height:96px;flex:none;border-radius:50%}
+.att p{margin:0;font-size:13px;color:var(--mute)}
+</style>
+<aside>
+  <div class="card">
+    <h2>비행 데이터</h2>
+    <div class="tel">
+      <div>고도<b class="num" id="tAlt">0.0 m</b></div>
+      <div>속도<b class="num" id="tSpd">0.0 m/s</b></div>
+      <div>수직 속도<b class="num" id="tVs">0.0 m/s</b></div>
+      <div>방위<b class="num" id="tHdg">000°</b></div>
+      <div>추력<b class="num" id="tThr">0 %</b></div>
+      <div>비행 시간<b class="num" id="tTime">0:00</b></div>
+    </div>
+    <div class="batt"><i id="tBat"></i></div>
+    <div class="att"><canvas id="ai" width="192" height="192"></canvas>
+      <p>자세 지시계: 기울기(롤·피치)를 보여 줍니다. 배터리 <b id="tBatTxt">100%</b></p></div>
+  </div>
+  <div class="card">
+    <h2>비행 조건</h2>
+    <label for="wind">바람 세기 <span id="vWind">2 m/s</span></label>
+    <input type="range" id="wind" min="0" max="12" step="0.5" value="2">
+    <label for="windDir">바람 방향 <span id="vWindDir">90°</span></label>
+    <input type="range" id="windDir" min="0" max="355" step="5" value="90">
+    <label for="payload">적재 무게 <span id="vPayload">0.0 kg</span></label>
+    <input type="range" id="payload" min="0" max="1.5" step="0.1" value="0">
+    <label for="tilt">최대 기울기 <span id="vTilt">30°</span></label>
+    <input type="range" id="tilt" min="10" max="45" step="1" value="30">
+    <label for="gust">돌풍 <span id="vGust">약함</span></label>
+    <input type="range" id="gust" min="0" max="2" step="1" value="1">
+  </div>
+</aside>
+</main>
+
+<style>
+.about{max-width:1240px;margin:0 auto 32px;padding:0 16px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.about div{border-top:4px solid var(--sky);padding-top:10px}
+.about h2{margin:0 0 6px;font-size:18px}
+.about p{margin:0;color:var(--mute);font-size:15px}
+</style>
+<section class="about">
+  <div><h2>보조 비행 모드</h2><p>스틱을 놓으면 드론이 스스로 멈추고 고도를 지킵니다. 처음 조종할 때 쓰세요.</p></div>
+  <div><h2>수동 모드</h2><p>스틱이 기울기와 추력을 직접 정합니다. 바람에 밀리고 관성이 남으니 반대로 당겨 세워야 합니다.</p></div>
+  <div><h2>물리 모델</h2><p>기체 1.2kg, 최대 추력은 무게의 2.2배입니다. 무게가 늘면 상승이 느려지고 배터리가 빨리 줄어듭니다. 지면에 3m/s보다 빨리 닿거나 건물에 부딪히면 추락입니다.</p></div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const stage=$('stage'),msgEl=$('msg');
+const say=(t,s)=>{msgEl.innerHTML=t?`<div><strong>${t}</strong>${s||''}</div>`:''};
+if(!window.THREE){say('3D 엔진을 불러오지 못했습니다','네트워크를 확인하고 새로고침해 주세요')}
+else{
+const G=9.81,BODY=1.2,MAXT=2.2*BODY*G; // N
+const deg=Math.PI/180;
+// ---------- settings ----------
+const S={wind:2,windDir:90,payload:0,tilt:30,gust:1,mode:'assist',cam:'chase'};
+const sync=()=>{for(const k of['wind','windDir','payload','tilt','gust'])$(k).value=S[k];labels();setMode(S.mode);setCam(S.cam)};
+function labels(){$('vWind').textContent=S.wind+' m/s';$('vWindDir').textContent=S.windDir+'°';$('vPayload').textContent=(+S.payload).toFixed(1)+' kg';$('vTilt').textContent=S.tilt+'°';$('vGust').textContent=['없음','약함','강함'][S.gust]}
+for(const k of['wind','windDir','payload','tilt','gust'])$(k).addEventListener('input',e=>{S[k]=+e.target.value;labels()});
+
+// ---------- three scene ----------
+const R=new THREE.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.domElement.className='gl';
+R.shadowMap.enabled=true;
+stage.prepend(R.domElement);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9cc9f2);scene.fog=new THREE.Fog(0x9cc9f2,80,260);
+const cam=new THREE.PerspectiveCamera(65,1,0.05,600);
+scene.add(new THREE.HemisphereLight(0xdff0ff,0x3a5530,0.7));
+const sun=new THREE.DirectionalLight(0xffffff,0.9);sun.position.set(40,80,30);sun.castShadow=true;
+Object.assign(sun.shadow.camera,{left:-80,right:80,top:80,bottom:-80,far:200});sun.shadow.mapSize.set(2048,2048);scene.add(sun);
+
+// ground
+const gtex=(()=>{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='#4f7f3c';x.fillRect(0,0,256,256);x.strokeStyle='rgba(255,255,255,.18)';x.lineWidth=2;for(let i=0;i<=256;i+=32){x.beginPath();x.moveTo(i,0);x.lineTo(i,256);x.moveTo(0,i);x.lineTo(256,i);x.stroke()}const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(60,60);return t})();
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(600,600),new THREE.MeshLambertMaterial({map:gtex}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+// landing pad
+const pad=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,0.08,40),new THREE.MeshLambertMaterial({color:0x2b3340}));
+pad.position.y=0.04;pad.receiveShadow=true;scene.add(pad);
+const hMark=new THREE.Mesh(new THREE.RingGeometry(1.4,1.8,40),new THREE.MeshBasicMaterial({color:0xffffff}));
+hMark.rotation.x=-Math.PI/2;hMark.position.y=0.09;scene.add(hMark);
+
+// buildings
+const blds=[];
+const bspec=[[18,-30,8,22,8],[-22,-45,10,30,10],[30,-75,12,16,9],[-10,-95,9,40,9],[38,-120,10,26,12],[-35,-130,12,18,12],[5,-150,14,12,8],[-40,-70,7,14,7],[50,-40,8,10,8]];
+const bmat=[0xd9dde3,0xb9c4d1,0xe8d9c4].map(c=>new THREE.MeshLambertMaterial({color:c}));
+bspec.forEach(([x,z,w,h,d],i)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),bmat[i%3]);m.position.set(x,h/2,z);m.castShadow=m.receiveShadow=true;scene.add(m);blds.push({x,z,w,h,d})
+ // windows
+ const wm=new THREE.Mesh(new THREE.BoxGeometry(w+0.05,0.3,d+0.05),new THREE.MeshLambertMaterial({color:0x5b7fa6}));for(let y=3;y<h-1;y+=3){const c=wm.clone();c.position.set(x,y,z);scene.add(c)}});
+// trees
+const trunkM=new THREE.MeshLambertMaterial({color:0x7a5534}),leafM=new THREE.MeshLambertMaterial({color:0x3f7d3a});
+for(let i=0;i<60;i++){const a=i*2.399,r=25+((i*37)%120);const x=Math.cos(a)*r,z=Math.sin(a)*r-40;if(blds.some(b=>Math.abs(x-b.x)<b.w/2+3&&Math.abs(z-b.z)<b.d/2+3))continue;
+ const t=new THREE.Mesh(new THREE.CylinderGeometry(.25,.35,2,6),trunkM);t.position.set(x,1,z);const l=new THREE.Mesh(new THREE.ConeGeometry(1.8,4.5,7),leafM);l.position.set(x,4,z);l.castShadow=t.castShadow=true;scene.add(t,l)}
+
+// rings course
+const ringPts=[[0,6,-18],[12,9,-38],[2,14,-58],[-24,10,-60],[-20,18,-82],[14,22,-100],[24,8,-138],[-6,6,-120]];
+const RING_R=2.6;
+const rings=ringPts.map((p,i)=>{const prev=i?ringPts[i-1]:[0,2,0],dir=new THREE.Vector3(p[0]-prev[0],0,p[2]-prev[2]).normalize();
+ const m=new THREE.Mesh(new THREE.TorusGeometry(RING_R,0.22,10,40),new THREE.MeshLambertMaterial({color:0xff6a13,emissive:0x331100}));
+ m.position.set(...p);m.lookAt(m.position.clone().add(dir));m.castShadow=true;scene.add(m);
+ const pole=new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,p[1]-RING_R,6),new THREE.MeshLambertMaterial({color:0x667085}));pole.position.set(p[0],(p[1]-RING_R)/2,p[2]);scene.add(pole);
+ return{m,pos:new THREE.Vector3(...p),n:dir,done:false}});
+
+// drone model
+const drone=new THREE.Group();scene.add(drone);
+const dm=c=>new THREE.MeshLambertMaterial({color:c});
+const body=new THREE.Mesh(new THREE.BoxGeometry(.34,.12,.5),dm(0x1d2633));body.castShadow=true;drone.add(body);
+const top=new THREE.Mesh(new THREE.BoxGeometry(.22,.06,.3),dm(0xff6a13));top.position.y=.09;drone.add(top);
+const cam3=new THREE.Mesh(new THREE.BoxGeometry(.1,.08,.08),dm(0x111111));cam3.position.set(0,-.07,-.26);drone.add(cam3);
+const props=[];
+[[.36,-.36],[-.36,-.36],[.36,.36],[-.36,.36]].forEach(([x,z],i)=>{
+ const arm=new THREE.Mesh(new THREE.BoxGeometry(.05,.04,.5),dm(0x2b3340));arm.position.set(x/2,0,z/2);arm.lookAt(new THREE.Vector3(x,0,z));arm.castShadow=true;drone.add(arm);
+ const mot=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,.08,10),dm(0x444c58));mot.position.set(x,.04,z);drone.add(mot);
+ const p=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.01,20),new THREE.MeshBasicMaterial({color:i<2?0xff6a13:0xdfe6ee,transparent:true,opacity:.45}));p.position.set(x,.09,z);drone.add(p);props.push(p);
+ const led=new THREE.Mesh(new THREE.SphereGeometry(.03,8,6),new THREE.MeshBasicMaterial({color:i<2?0xff3030:0x30ff70}));led.position.set(x,-.03,z);drone.add(led)});
+const shadow=new THREE.Mesh(new THREE.CircleGeometry(.5,20),new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.25}));shadow.rotation.x=-Math.PI/2;scene.add(shadow);
+
+// wind particles
+const wN=300,wGeo=new THREE.BufferGeometry(),wPos=new Float32Array(wN*3);
+for(let i=0;i<wN;i++){wPos[i*3]=(Math.random()-.5)*80;wPos[i*3+1]=Math.random()*30;wPos[i*3+2]=(Math.random()-.5)*80}
+wGeo.setAttribute('position',new THREE.BufferAttribute(wPos,3));
+const wPts=new THREE.Points(wGeo,new THREE.PointsMaterial({color:0xffffff,size:.12,transparent:true,opacity:.6}));scene.add(wPts);
+
+// ---------- state ----------
+let D;
+function reset(){
+ D={p:new THREE.Vector3(0,0.13,0),v:new THREE.Vector3(),yaw:0,pitch:0,roll:0,thr:0,bat:100,t:0,armed:false,state:'ready',next:0,gustT:0,gust:new THREE.Vector3(),wall:0};
+ rings.forEach(r=>{r.done=false;r.m.material.color.set(0xff6a13);r.m.visible=true});
+ say('준비 완료','<br>화면을 누르고 ↑ 키(또는 왼쪽 스틱 위)로 이륙하세요');
+}
+const input={f:0,r:0,u:0,y:0};
+const keys=new Set();
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;const k=e.key.toLowerCase();
+ if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)&&document.activeElement===stage)e.preventDefault();
+ keys.add(k);if(k==='r')start();if(k==='c'){const o=['chase','fpv','top'];setCam(o[(o.indexOf(S.cam)+1)%3])}});
+addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+addEventListener('blur',()=>keys.clear());
+stage.addEventListener('pointerdown',()=>stage.focus());
+
+// touch sticks
+const sticks={sL:{x:0,y:0},sR:{x:0,y:0}};
+if(matchMedia('(pointer:coarse)').matches)stage.classList.add('touch');
+for(const id of['sL','sR']){const el=$(id),knob=el.querySelector('i');let pid=null;
+ const mv=e=>{const b=el.getBoundingClientRect(),cx=b.left+b.width/2,cy=b.top+b.height/2;let dx=(e.clientX-cx)/(b.width/2),dy=(e.clientY-cy)/(b.height/2);const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m}
+  sticks[id]={x:dx,y:-dy};knob.style.transform=`translate(${dx*36}px,${-(-dy)*36}px)`};
+ el.addEventListener('pointerdown',e=>{pid=e.pointerId;el.setPointerCapture(pid);mv(e);e.preventDefault()});
+ el.addEventListener('pointermove',e=>{if(e.pointerId===pid)mv(e)});
+ const up=e=>{if(e.pointerId!==pid)return;pid=null;sticks[id]={x:0,y:0};knob.style.transform=''};
+ el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up)}
+
+function readInput(){
+ const k=a=>keys.has(a)?1:0;
+ input.f=k('w')-k('s')+sticks.sR.y;input.r=k('d')-k('a')+sticks.sR.x;
+ input.u=k('arrowup')-k('arrowdown')+sticks.sL.y;input.y=k('arrowleft')-k('arrowright')-sticks.sL.x;
+ for(const a in input)input[a]=Math.max(-1,Math.min(1,input[a]));
+}
+
+// ---------- physics ----------
+const lag=(cur,tgt,tau,dt)=>cur+(tgt-cur)*(1-Math.exp(-dt/tau));
+function step(dt){
+ if(D.state!=='flying'&&D.state!=='ready')return;
+ readInput();
+ const mass=BODY+S.payload,maxA=MAXT/mass,maxTilt=S.tilt*deg;
+ if(D.state==='ready'){if(input.u>0.2&&D.bat>0){D.state='flying';D.armed=true;say('')}else return}
+ D.t+=dt;
+ // wind + gusts
+ const wd=S.windDir*deg;const wind=new THREE.Vector3(Math.sin(wd),0,-Math.cos(wd)).multiplyScalar(S.wind);
+ D.gustT-=dt;if(D.gustT<=0){D.gustT=1+Math.random()*2.5;const g=S.gust*S.wind*0.5;D.gustTarget=new THREE.Vector3((Math.random()-.5)*2*g,(Math.random()-.5)*g*.4,(Math.random()-.5)*2*g)}
+ D.gust.lerp(D.gustTarget||new THREE.Vector3(),1-Math.exp(-dt/0.6));wind.add(D.gust);
+ // yaw
+ D.yaw+=input.y*1.8*dt;
+ const fwd=new THREE.Vector3(-Math.sin(D.yaw),0,-Math.cos(D.yaw)),rgt=new THREE.Vector3(Math.cos(D.yaw),0,-Math.sin(D.yaw));
+ let tp,tr,az;
+ if(S.mode==='assist'){
+  const vF=D.v.dot(fwd),vR=D.v.dot(rgt),maxV=Math.tan(maxTilt)*G*1.1;
+  tp=Math.atan(Math.max(-Math.tan(maxTilt),Math.min(Math.tan(maxTilt),1.4*(input.f*maxV-vF)/G)));
+  tr=Math.atan(Math.max(-Math.tan(maxTilt),Math.min(Math.tan(maxTilt),1.4*(input.r*maxV-vR)/G)));
+  az=G+3*(input.u*4-D.v.y);
+ }else{
+  tp=input.f*maxTilt;tr=input.r*maxTilt;
+  az=G*BODY/mass*(1+input.u*0.9); // 스틱 중앙 = 빈 기체 호버 추력, 짐을 실으면 조금씩 가라앉음
+ }
+ D.pitch=lag(D.pitch,tp,0.12,dt);D.roll=lag(D.roll,tr,0.12,dt);
+ const cz=Math.cos(D.pitch)*Math.cos(D.roll);
+ let T=Math.max(0,Math.min(maxA,az/Math.max(cz,0.3)));
+ if(D.bat<=0)T=0;
+ D.thr=lag(D.thr,T/maxA,0.08,dt);
+ const a=new THREE.Vector3();
+ a.addScaledVector(fwd,T*Math.sin(D.pitch));a.addScaledVector(rgt,T*Math.sin(D.roll));a.y=T*cz-G;
+ // drag relative to air
+ const rel=D.v.clone().sub(wind);a.addScaledVector(rel,-0.35*rel.length()*0.12/mass-0.08);
+ D.v.addScaledVector(a,dt);D.p.addScaledVector(D.v,dt);
+ // battery: 100% ≈ 4 min hover at empty weight
+ D.bat=Math.max(0,D.bat-dt*(100/240)*(T*mass)/(G*BODY));
+ // ground
+ if(D.p.y<=0.13){
+  if(D.v.y<-3||D.v.length()>6){crash('지면에 너무 빠르게 닿았습니다');return}
+  D.p.y=0.13;if(D.v.y<0)D.v.y=0;D.v.x*=0.8;D.v.z*=0.8;
+  if(input.u<=0&&D.t>1&&Math.hypot(D.p.x,D.p.z)<2.4&&rings.every(r=>r.done)){finish();return}
+ }
+ // buildings
+ for(const b of blds)if(Math.abs(D.p.x-b.x)<b.w/2+.35&&Math.abs(D.p.z-b.z)<b.d/2+.35&&D.p.y<b.h+.1){crash('건물에 부딪혔습니다');return}
+ if(Math.hypot(D.p.x,D.p.z)>250||D.p.y>120){crash('비행 구역을 벗어났습니다');return}
+ // rings
+ const r=rings[D.next];
+ if(r){const d=D.p.clone().sub(r.pos),along=d.dot(r.n),lat=d.clone().addScaledVector(r.n,-along).length();
+  if(Math.abs(along)<0.5&&lat<RING_R-.2){r.done=true;r.m.material.color.set(0x1aa36f);D.next++;
+   if(D.next===rings.length)say('링 8개 통과!','이제 출발 패드(H)로 돌아가 착륙하세요'),setTimeout(()=>D.state==='flying'&&say(''),2500)}}
+ if(D.bat<=0&&D.p.y>0.2)say('배터리 방전','드론이 떨어지고 있습니다');
+}
+function crash(why){D.state='crashed';D.v.set(0,0,0);say('추락했습니다',why+'<br>R 키나 「시동 / 다시 시작」으로 다시 하세요')}
+function finish(){D.state='done';const s=D.t;say('미션 완료!',`비행 시간 ${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')} · 남은 배터리 ${Math.round(D.bat)}%`);try{const b=+localStorage.getItem('droneBest')||0;if(!b||s<b)localStorage.setItem('droneBest',s)}catch(e){}}
+function start(){reset();stage.focus()}
+
+// ---------- camera & render ----------
+const camPos=new THREE.Vector3(0,3,6);
+function setCam(c){S.cam=c;document.querySelectorAll('[data-cam]').forEach(b=>b.classList.toggle('on',b.dataset.cam===c))}
+function setMode(m){S.mode=m;$('bMode').textContent='모드: '+(m==='assist'?'보조 비행':'수동');$('bMode').classList.toggle('on',m==='manual')}
+document.querySelectorAll('[data-cam]').forEach(b=>b.addEventListener('click',()=>setCam(b.dataset.cam)));
+$('bMode').addEventListener('click',()=>setMode(S.mode==='assist'?'manual':'assist'));
+$('bStart').addEventListener('click',start);
+
+function render(dt){
+ drone.position.copy(D.p);
+ drone.rotation.set(0,0,0);drone.rotateY(D.yaw);drone.rotateX(-D.pitch);drone.rotateZ(-D.roll);
+ props.forEach((p,i)=>p.rotation.y+=(i%2?1:-1)*(D.armed&&D.state!=='crashed'?40+60*D.thr:0)*dt);
+ shadow.position.set(D.p.x,0.02,D.p.z);shadow.scale.setScalar(1+D.p.y*.05);shadow.material.opacity=Math.max(.05,.3-D.p.y*.01);
+ const fwd=new THREE.Vector3(-Math.sin(D.yaw),0,-Math.cos(D.yaw));
+ if(S.cam==='chase'){const tgt=D.p.clone().addScaledVector(fwd,-5).add(new THREE.Vector3(0,2,0));camPos.lerp(tgt,1-Math.exp(-dt*4));cam.position.copy(camPos);cam.lookAt(D.p.clone().addScaledVector(fwd,3).add(new THREE.Vector3(0,.4,0)));cam.fov=65}
+ else if(S.cam==='fpv'){cam.position.copy(D.p).add(new THREE.Vector3(0,.05,0)).addScaledVector(fwd,.3);cam.rotation.set(0,0,0);cam.rotation.order='YXZ';cam.rotation.y=D.yaw;cam.rotation.x=-D.pitch*.6;cam.rotation.z=-D.roll*.6;cam.fov=85;camPos.copy(cam.position)}
+ else{cam.position.set(D.p.x,D.p.y+40,D.p.z+0.01);cam.lookAt(D.p);cam.fov=55;camPos.copy(cam.position)}
+ cam.updateProjectionMatrix();
+ // wind particles drift with wind, wrapped around drone
+ const wd=S.windDir*deg,wx=Math.sin(wd)*S.wind+(D.gust?D.gust.x:0),wz=-Math.cos(wd)*S.wind+(D.gust?D.gust.z:0);
+ for(let i=0;i<wN;i++){let x=wPos[i*3]+wx*dt,z=wPos[i*3+2]+wz*dt;
+  if(x-D.p.x>40)x-=80;if(x-D.p.x<-40)x+=80;if(z-D.p.z>40)z-=80;if(z-D.p.z<-40)z+=80;wPos[i*3]=x;wPos[i*3+2]=z}
+ wGeo.attributes.position.needsUpdate=true;wPts.visible=S.wind>0;
+ rings.forEach((r,i)=>{r.m.scale.setScalar(i===D.next?1+.06*Math.sin(perf*4):1)});
+ R.render(scene,cam);
+}
+
+// HUD
+const hud=$('hud'),mini=$('mini').getContext('2d'),ai=$('ai').getContext('2d');
+let hudT=0;
+function ui(){
+ const spd=Math.hypot(D.v.x,D.v.z),hdg=((-D.yaw/deg)%360+360)%360,alt=D.p.y-0.13;
+ hud.innerHTML=`<span>고도<b>${alt.toFixed(1)}m</b></span><span>속도<b>${spd.toFixed(1)}m/s</b></span><span>링<b>${D.next}/${rings.length}</b></span><span>배터리<b>${Math.round(D.bat)}%</b></span><span>${S.mode==='assist'?'보조':'수동'}</span>`;
+ $('tAlt').textContent=alt.toFixed(1)+' m';$('tSpd').textContent=spd.toFixed(1)+' m/s';$('tVs').textContent=(D.v.y>=0?'+':'')+D.v.y.toFixed(1)+' m/s';
+ $('tHdg').textContent=String(Math.round(hdg)%360).padStart(3,'0')+'°';$('tThr').textContent=Math.round(D.thr*100)+' %';
+ $('tTime').textContent=Math.floor(D.t/60)+':'+String(Math.floor(D.t%60)).padStart(2,'0');
+ const b=$('tBat');b.style.width=D.bat+'%';b.style.background=D.bat>40?'var(--ok)':D.bat>15?'var(--acc)':'var(--bad)';$('tBatTxt').textContent=Math.round(D.bat)+'%';
+ // minimap
+ const W=260,sc=W/320;mini.clearRect(0,0,W,W);mini.save();mini.translate(W/2,W/2);
+ const mx=x=>(x-D.p.x)*sc*1.6,mz=z=>(z-D.p.z)*sc*1.6;
+ mini.fillStyle='rgba(220,226,235,.85)';blds.forEach(b=>mini.fillRect(mx(b.x-b.w/2),mz(b.z-b.d/2),b.w*sc*1.6,b.d*sc*1.6));
+ rings.forEach((r,i)=>{mini.fillStyle=r.done?'#1aa36f':i===D.next?'#ff6a13':'rgba(255,106,19,.5)';mini.beginPath();mini.arc(mx(r.pos.x),mz(r.pos.z),i===D.next?7:5,0,7);mini.fill()});
+ mini.strokeStyle='#fff';mini.lineWidth=3;mini.beginPath();mini.arc(mx(0),mz(0),6,0,7);mini.stroke();
+ mini.rotate(-D.yaw);mini.fillStyle='#fff';mini.beginPath();mini.moveTo(0,-11);mini.lineTo(7,8);mini.lineTo(0,4);mini.lineTo(-7,8);mini.fill();mini.restore();
+ // attitude indicator
+ const c=96;ai.save();ai.clearRect(0,0,192,192);ai.beginPath();ai.arc(c,c,94,0,7);ai.clip();
+ ai.translate(c,c);ai.rotate(D.roll);const off=D.pitch/deg*2.4;
+ ai.fillStyle='#2f7de1';ai.fillRect(-200,-400+off,400,400);ai.fillStyle='#8a5a2b';ai.fillRect(-200,off,400,400);
+ ai.strokeStyle='#fff';ai.lineWidth=2;for(let d=-30;d<=30;d+=10){if(!d)continue;const y=off-d*2.4;ai.beginPath();ai.moveTo(-18,y);ai.lineTo(18,y);ai.stroke()}
+ ai.beginPath();ai.moveTo(-200,off);ai.lineTo(200,off);ai.stroke();ai.restore();
+ ai.strokeStyle='#ffcf33';ai.lineWidth=5;ai.beginPath();ai.moveTo(c-46,c);ai.lineTo(c-14,c);ai.lineTo(c,c+12);ai.lineTo(c+14,c);ai.lineTo(c+46,c);ai.stroke();
+}
+
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+const ro=new ResizeObserver(resize);ro.observe(stage);
+
+let last=performance.now(),perf=0;
+function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;perf+=dt;
+ for(let i=0;i<4;i++)step(dt/4);
+ render(dt);hudT-=dt;if(hudT<=0){hudT=0.08;ui()}
+ requestAnimationFrame(loop)}
+
+const boot=d=>{Object.assign(S,d&&d.S||{});sync();reset();resize();requestAnimationFrame(loop)};
+window.claude?.hot?.snapshot(()=>({S}));
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
+}
+}
+</script>
+</body>
+</html>
